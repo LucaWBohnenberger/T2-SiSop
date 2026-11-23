@@ -29,45 +29,91 @@ Política de escrita: 'write-through' ou 'write-back'.
 """
 
 
+from collections import OrderedDict
+
+
 class Cache:
+    """
+    Implementação comum: um OrderedDict bloco -> sujo (bool). O primeiro item é sempre a
+    próxima vítima. A LRU e a FIFO só diferem em `atualiza_recencia`: na LRU, todo acesso
+    (leitura ou escrita) leva o bloco para o fim da ordem; na FIFO, a ordem é só a de entrada.
+    """
     nome = "?"
+    atualiza_recencia = False
 
     def __init__(self, capacidade, escrita="write-back"):
         if escrita not in ("write-through", "write-back"):
             raise ValueError("escrita deve ser 'write-through' ou 'write-back'")
+        if capacidade < 1:
+            raise ValueError("a capacidade deve ser de pelo menos 1 bloco")
         self.capacidade = capacidade
         self.escrita = escrita
+        self.blocos = OrderedDict()
+        self.n_sujos = 0
+
+    def _tocar(self, bloco):
+        if self.atualiza_recencia:
+            self.blocos.move_to_end(bloco)
+
+    def _abrir_espaco(self):
+        """Expulsa vítimas até caber mais um bloco; devolve as sujas (a gravar no disco)."""
+        gravar = []
+        while len(self.blocos) >= self.capacidade:
+            vitima, sujo = self.blocos.popitem(last=False)
+            if sujo:
+                self.n_sujos -= 1
+                gravar.append(vitima)
+        return gravar
 
     def ler(self, bloco):
-        raise NotImplementedError
+        if bloco in self.blocos:
+            self._tocar(bloco)
+            return True
+        return False
 
     def inserir(self, bloco):
-        raise NotImplementedError
+        if bloco in self.blocos:          # outra falta já trouxe o bloco
+            self._tocar(bloco)
+            return []
+        gravar = self._abrir_espaco()
+        self.blocos[bloco] = False
+        return gravar
 
     def escrever(self, bloco):
-        raise NotImplementedError
+        if bloco in self.blocos:
+            gravar = []
+            self._tocar(bloco)
+        else:
+            gravar = self._abrir_espaco()
+            self.blocos[bloco] = False
+        if self.escrita == "write-through":
+            return gravar + [bloco]       # o bloco fica limpo: já vai para o disco
+        if not self.blocos[bloco]:
+            self.blocos[bloco] = True
+            self.n_sujos += 1
+        return gravar
 
     def sincronizar(self):
-        raise NotImplementedError
+        gravar = [b for b, sujo in self.blocos.items() if sujo]
+        for b in gravar:
+            self.blocos[b] = False
+        self.n_sujos = 0
+        return gravar
 
     def sujos(self):
-        raise NotImplementedError
+        return self.n_sujos
 
 
 class CacheLRU(Cache):
+    """Least Recently Used: expulsa o bloco acessado há mais tempo."""
     nome = "LRU"
-
-    def __init__(self, capacidade, escrita="write-back"):
-        super().__init__(capacidade, escrita)
-        raise NotImplementedError("TODO (M1): implementar a cache LRU")
+    atualiza_recencia = True
 
 
 class CacheFIFO(Cache):
+    """First-In, First-Out: expulsa o bloco que entrou primeiro, mesmo que muito usado."""
     nome = "FIFO"
-
-    def __init__(self, capacidade, escrita="write-back"):
-        super().__init__(capacidade, escrita)
-        raise NotImplementedError("TODO (M1): implementar a cache FIFO")
+    atualiza_recencia = False
 
 
 CACHES = {"LRU": CacheLRU, "FIFO": CacheFIFO}
