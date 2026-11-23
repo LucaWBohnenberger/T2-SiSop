@@ -54,7 +54,14 @@ class SSTF(Escalonador):
     nome = "SSTF"
 
     def escolher(self, fila, cabeca, direcao, agora, max_cilindro):
-        raise NotImplementedError("TODO (núcleo N2): implementar o SSTF")
+        # min() devolve o primeiro mínimo: no empate vence a que chegou antes.
+        indice = min(range(len(fila)), key=lambda i: abs(fila[i].cilindro - cabeca))
+        alvo = fila[indice].cilindro
+        if alvo > cabeca:
+            direcao = +1
+        elif alvo < cabeca:
+            direcao = -1
+        return indice, direcao, []
 
 
 class SCAN(Escalonador):
@@ -67,7 +74,24 @@ class SCAN(Escalonador):
     nome = "SCAN"
 
     def escolher(self, fila, cabeca, direcao, agora, max_cilindro):
-        raise NotImplementedError("TODO (núcleo N2): implementar o SCAN")
+        indice = _mais_proxima_a_frente(fila, cabeca, direcao)
+        if indice is not None:
+            return indice, direcao, []
+        # Nada à frente: vai até a borda, inverte e atende a mais próxima na volta.
+        borda = max_cilindro if direcao > 0 else 0
+        direcao = -direcao
+        return _mais_proxima_a_frente(fila, borda, direcao), direcao, [borda]
+
+
+def _mais_proxima_a_frente(fila, cabeca, direcao):
+    """Índice da requisição mais próxima no sentido `direcao` (o mesmo cilindro conta como
+    à frente); no empate, a que está antes na fila. None se não houver nenhuma."""
+    melhor, melhor_dist = None, None
+    for i, r in enumerate(fila):
+        dist = (r.cilindro - cabeca) * direcao
+        if dist >= 0 and (melhor is None or dist < melhor_dist):
+            melhor, melhor_dist = i, dist
+    return melhor
 
 
 # ------------------------------------------------------------------ módulo M2
