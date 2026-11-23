@@ -1,0 +1,45 @@
+== 1. Cargas de E/S
+sequencial  n=2000 intervalo_medio=5.96 ms blocos/req=[8] processos=2 leituras=50%
+aleatoria   n=2000 intervalo_medio=12.13 ms blocos/req=[8] processos=4 leituras=70%
+concentrada n=2000 intervalo_medio=11.93 ms blocos/req=[8] processos=4 leituras=69%
+rajadas     n=2000 intervalo_medio=11.71 ms blocos/req=[8] processos=4 leituras=72%
+reuso       n=3000 intervalo_medio=7.95 ms blocos/req=[1] processos=4 leituras=65%
+
+== 2. X1: utilização do disco e tempo médio de serviço
+sequencial  FCFS  utilizacao=100% servico_medio=16.27 ms
+sequencial  SSTF  utilizacao=95% servico_medio=5.67 ms
+sequencial  SCAN  utilizacao=99% servico_medio=5.89 ms
+aleatoria   FCFS  utilizacao=86% servico_medio=10.46 ms
+aleatoria   SSTF  utilizacao=78% servico_medio=9.44 ms
+aleatoria   SCAN  utilizacao=90% servico_medio=10.89 ms
+concentrada FCFS  utilizacao=69% servico_medio=8.29 ms
+concentrada SSTF  utilizacao=66% servico_medio=7.91 ms
+concentrada SCAN  utilizacao=91% servico_medio=10.83 ms
+rajadas     FCFS  utilizacao=88% servico_medio=10.50 ms
+rajadas     SSTF  utilizacao=49% servico_medio=5.80 ms
+rajadas     SCAN  utilizacao=49% servico_medio=5.80 ms
+
+== 3. X6: acerto máximo na carga reuso
+leituras=1955 faltas_compulsorias=642 acerto_maximo=67.16%
+
+== 4. X6: sincronização periódica (a cada 5000 ms) e leituras próximas dela
+LRU    64 write-through blocos_por_sync=-                    leitura_ate_600ms_apos_sync=52.1 ms demais=63.3 ms
+LRU    64 write-back    blocos_por_sync=[28, 25, 29, 28]     leitura_ate_600ms_apos_sync=128.3 ms demais=25.5 ms
+LRU   128 write-through blocos_por_sync=-                    leitura_ate_600ms_apos_sync=16.6 ms demais=25.5 ms
+LRU   128 write-back    blocos_por_sync=[62, 66, 59, 61]     leitura_ate_600ms_apos_sync=228.6 ms demais=18.5 ms
+LRU   256 write-through blocos_por_sync=-                    leitura_ate_600ms_apos_sync=10.7 ms demais=15.2 ms
+LRU   256 write-back    blocos_por_sync=[112, 122, 105, 100] leitura_ate_600ms_apos_sync=379.8 ms demais=38.1 ms
+LRU   512 write-through blocos_por_sync=-                    leitura_ate_600ms_apos_sync=6.1 ms demais=11.8 ms
+LRU   512 write-back    blocos_por_sync=[143, 139, 129, 130] leitura_ate_600ms_apos_sync=329.8 ms demais=40.2 ms
+LRU  1024 write-through blocos_por_sync=-                    leitura_ate_600ms_apos_sync=4.7 ms demais=10.7 ms
+LRU  1024 write-back    blocos_por_sync=[143, 139, 129, 130] leitura_ate_600ms_apos_sync=294.6 ms demais=33.0 ms
+FIFO   64 write-through blocos_por_sync=-                    leitura_ate_600ms_apos_sync=386.0 ms demais=388.8 ms
+FIFO   64 write-back    blocos_por_sync=[26, 26, 23, 26]     leitura_ate_600ms_apos_sync=144.2 ms demais=64.0 ms
+FIFO  128 write-through blocos_por_sync=-                    leitura_ate_600ms_apos_sync=28.9 ms demais=42.8 ms
+FIFO  128 write-back    blocos_por_sync=[54, 60, 55, 57]     leitura_ate_600ms_apos_sync=230.3 ms demais=24.8 ms
+FIFO  256 write-through blocos_por_sync=-                    leitura_ate_600ms_apos_sync=12.8 ms demais=18.8 ms
+FIFO  256 write-back    blocos_por_sync=[106, 111, 98, 87]   leitura_ate_600ms_apos_sync=368.2 ms demais=37.3 ms
+FIFO  512 write-through blocos_por_sync=-                    leitura_ate_600ms_apos_sync=8.4 ms demais=14.0 ms
+FIFO  512 write-back    blocos_por_sync=[143, 127, 106, 120] leitura_ate_600ms_apos_sync=339.7 ms demais=42.1 ms
+FIFO 1024 write-through blocos_por_sync=-                    leitura_ate_600ms_apos_sync=4.7 ms demais=10.7 ms
+FIFO 1024 write-back    blocos_por_sync=[143, 139, 129, 130] leitura_ate_600ms_apos_sync=299.1 ms demais=33.9 ms
