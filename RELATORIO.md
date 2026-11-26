@@ -1,67 +1,95 @@
 # Relatório — SimES: simulador de E/S e de sistema de arquivos
 
-**Integrantes:** [nome completo de TODOS os integrantes, separados por vírgula]
+**Integrantes:** Luca Wolffenbuttel Bohnenberger, Louise Zanol Northfleet
 
-**Repositório:** [https://github.com/usuario/repositorio — o repositório público do grupo]
-
-<!--
-INSTRUÇÕES DO MODELO (apaguem este bloco antes de entregar)
-- Este relatório é a entrega: exportem-no para PDF e CADA integrante envia o PDF no Moodle.
-- Nomes completos de todos os integrantes e o link do repositório público são obrigatórios
-  (linhas acima). Não coloquem matrícula, e-mail, telefone ou outro dado pessoal.
-- Mantenham EXATAMENTE os títulos numerados (## 0. ... ## 8.) e os campos em negrito.
-- Na seção 3, mantenham X1 a X5 e só as seções dos experimentos do escopo do grupo
-  (M1 = X6, M2 = X7, M3 = X8, M4 = X9, M5 = X10, M6 = X11, integração = X12, bônus = X13).
-  Apaguem as seções dos experimentos que o grupo não fez.
-- Substituam todo texto entre colchetes [ ... ] pelo conteúdo do grupo.
-- O campo **Veredito:** aceita só: CONFIRMADA, PARCIALMENTE CONFIRMADA ou REFUTADA.
-- Em **Evidências:**, citem arquivos que existam no repositório (resultados/..., graficos/...).
-- Antes de entregar, rodem:  python3 ferramentas/validar_entrega.py
--->
+**Repositório:** https://github.com/LucaWBohnenberger/T2-SiSop
 
 ## 0. Resumo
 
-[Até 10 linhas: o que o grupo implementou, quais módulos escolheu e os 3 resultados mais importantes.]
+O grupo implementou o núcleo do SimES e o módulo M1. O núcleo inclui os escalonadores SSTF e SCAN e os custos de CPU por polling e por interrupção (N2), além das operações do sistema de arquivos e das tabelas de arquivos abertos (N3). O M1 é uma cache de blocos com substituição LRU e FIFO e escrita write-through e write-back. Os testes do escopo passam, e os experimentos X1 a X6 foram executados e analisados. Os três resultados mais importantes:
+
+1. **A ordem de atendimento pesa mais que a distância.** Na carga sequencial, o FCFS intercala dois fluxos sequenciais, satura o disco e leva a resposta média a 10,2 s; SSTF e SCAN recuperam a sequência e reduzem a média a 17 e 23 ms. Em compensação, o SSTF teve a maior espera máxima na carga concentrada (inanição).
+2. **Polling só compensa quando o dispositivo é mais rápido que o tratamento das interrupções.** No disco rígido, o polling ocupa de 86% a 100% da CPU, contra cerca de 1% com interrupção; no dispositivo rápido, gasta metade do que a interrupção gasta.
+3. **O write-back reduz as escritas físicas em até 48% (de 1.045 para 541), mas tem dois custos.** Perde até 55 blocos numa queda de energia e, com caches grandes, piora a resposta, porque cada sincronização despeja mais de 100 blocos de uma vez na fila do disco.
 
 ## 1. Escopo realizado
 
 | Parte | Situação | Observação |
 |---|---|---|
 | N1 · Dispositivo (fornecido) | usado | — |
-| N2 · Subsistema de E/S (SSTF, SCAN, polling, interrupção) | [completo / parcial] | [ ] |
-| N3 · Sistema de arquivos | [completo / parcial] | [ ] |
-| N4 · Experimentos X1–X5 e relatório | [completo / parcial] | [ ] |
-| [M? · nome do módulo] | [completo / parcial] | [ ] |
-| [Integração (grupos de 4)] | [completo / parcial] | [ ] |
-| [Bônus flash] | [completo / parcial / não feito] | [ ] |
+| N2 · Subsistema de E/S (SSTF, SCAN, polling, interrupção) | completo | SSTF e SCAN em `escalonadores.py`; polling e interrupção em `cpu.py`. O DMA é do M3, fora do escopo |
+| N3 · Sistema de arquivos | completo | `resolver`, `mkdir`, `create`, `open`, `read`, `write`, `seek`, `close` e `unlink`. Links (M4) e proteção (M5) fora do escopo |
+| N4 · Experimentos X1–X5 e relatório | completo | X1 a X5 executados; medições complementares em `analise_extra.py` |
+| M1 · Cache de blocos | completo | LRU e FIFO, write-through e write-back, sincronização periódica e perda na queda de energia; experimento X6 |
+| Integração (grupos de 4) | não se aplica | O grupo tem 2 integrantes |
+| Bônus flash | não feito | — |
 
-Resultado dos testes automáticos (`python3 executar.py testes`): [cole a última linha, ex.: "Ran 26 tests ... OK (skipped=6)"]
+Resultado dos testes automáticos (`python3 executar.py testes`): `Ran 26 tests in 0.003s — OK (skipped=8)`. Passam os 18 testes do escopo: os fornecidos, os do núcleo e os 2 do M1. Os 8 pulados são dos módulos M2 a M6, que o grupo não escolheu.
 
 ## 2. Implementação
 
 ### N2 — Subsistema de E/S
 
-**Onde:** [arquivos e funções]
+**Onde:** `simes/es/escalonadores.py`, em `SSTF.escolher`, `SCAN.escolher` e na função auxiliar `_mais_proxima_a_frente`; `simes/es/cpu.py`, nos ramos `polling` e `interrupcao` de `custo_cpu`.
 
-**Decisões:** [como implementaram SSTF, SCAN, polling e interrupção; casos especiais]
+**Decisões:**
 
-**Dificuldades:** [o que deu trabalho e como resolveram]
+- **SSTF:** `min` sobre os índices da fila, usando como chave a distância absoluta até a cabeça. Como `min` devolve o primeiro mínimo e a fila está em ordem de chegada, o empate fica com a requisição mais antiga, como pedem as regras comuns. A direção devolvida é a do movimento feito (+1 se o alvo está acima, −1 se abaixo) e não muda se o alvo está no mesmo cilindro.
+- **SCAN, escolha:** `_mais_proxima_a_frente` calcula `(cilindro − cabeça) × direção` para cada requisição. Valores ≥ 0 estão à frente (o mesmo cilindro conta como à frente em qualquer direção), e vence o menor, com comparação estrita para que o empate fique com o mais antigo.
+- **SCAN, inversão:** se nada está à frente, o braço vai até a borda do disco (0 ou `max_cilindro`). A borda é devolvida em `passar_por`, para que o deslocamento até ela seja contado; depois a direção inverte e a busca recomeça a partir da borda. É o SCAN do livro, não o LOOK.
+- **Conferência com o livro:** no exemplo da seção 10.4 (fila 98, 183, 37, 122, 14, 124, 65, 67, cabeça em 53, descendo), o SCAN atende 37 e 14, vai até o cilindro 0 e sobe até 183, num total de 236 cilindros; o SSTF também dá 236 com a ordem 65, 67, 37, 14, 98, 122, 124, 183. Os dois casos são conferidos por `test_scan_descendo_livro` e `test_sstf_livro`.
+- **Polling:** devolve a duração inteira do atendimento, porque a CPU testa o registrador de estado do começo ao fim e a cópia já acontece dentro desse tempo.
+- **Interrupção:** devolve `n_blocos × (CUSTO_INTERRUPCAO_MS + CUSTO_COPIA_MS_POR_BLOCO)`, uma interrupção e uma cópia por bloco, qualquer que seja o dispositivo. As constantes são lidas de `parametros.py`, sem números fixos no código.
+
+**Dificuldades:**
+
+- **Seguir as regras comuns à risca.** Os números precisam bater com os do livro e com os dos outros grupos. Por isso o "à frente" usa `>= 0`, e não `> 0` (o mesmo cilindro conta), e o desempate usa comparação estrita, para manter o primeiro da fila.
+- **A ida do SCAN até a borda.** Essa ida não é uma requisição e precisa ir em `passar_por`. Sem ela, o braço inverteria no último pedido e o exemplo do livro daria 208 cilindros (o resultado do LOOK) em vez de 236.
+- **Não contar a cópia duas vezes no polling.** No polling, a cópia dos dados está dentro do tempo de atendimento e não deve ser somada de novo.
 
 ### N3 — Sistema de arquivos
 
-**Onde:** [arquivos e funções]
+**Onde:** `simes/arquivos/sistema.py`, nas operações `resolver`, `mkdir`, `create`, `open`, `read`, `write`, `seek`, `close` e `unlink`. O grupo também escreveu três auxiliares:
 
-**Decisões:** [resolução de caminhos, tabelas de arquivos abertos, leitura e escrita, unlink com arquivo aberto]
+- `_descer`: lê um diretório e procura um nome nele;
+- `_pai_e_nome`: percorre o caminho até o pai, inclusive;
+- `_registrar`: cria o FCB, aloca os blocos e põe a entrada no pai.
 
-**Dificuldades:** [ ]
+**Decisões:**
 
-### [M? — nome do módulo]
+- **Resolução de caminhos:** `resolver` desce componente a componente com `_descer`, que lê o bloco do diretório atual (1 acesso), confere que ele é um diretório (senão, ENOTDIR) e procura o nome (senão, ENOENT); `resolver("/")` não lê nada. As operações que mexem numa entrada (`mkdir`, `create` e `unlink`) usam `_pai_e_nome`, que faz o mesmo percurso e lê também o pai, para que o custo seja igual ao de `resolver`. Por exemplo, `create("/a/b/f")` lê `/`, `/a` e `/a/b`.
+- **Criação:** `_registrar` recusa nomes repetidos (EEXIST). Se o alocador não tem espaço, apaga o FCB recém-criado antes de repassar o erro, para não deixar um FCB órfão. `mkdir` grava o novo diretório e o pai (2 escritas); `create` aloca ⌈tamanho / 4096⌉ blocos e grava só o pai, já que o conteúdo não é gravado.
+- **Tabelas de arquivos abertos:** `open` valida o modo (`r`, `w`, `rw` ou `a`; outro valor dá EINVAL), recusa diretórios (EISDIR), chama o gancho `_verificar_permissao` e recusa um handle já usado pelo mesmo processo. A tabela global tem uma `EntradaGlobal` por arquivo, com o contador de aberturas; a tabela do processo tem uma `EntradaProcesso` por abertura, com a posição e o modo. Assim, dois processos leem o mesmo arquivo em posições independentes.
+- **Leitura:** `read` limita o intervalo ao tamanho do arquivo e lê só os blocos que contêm os bytes pedidos. Ler a partir do fim devolve 0 sem acessar o disco.
+- **Escrita:** `write` aceita os modos `w`, `rw` e `a`. No modo `a`, a posição vai para o fim antes de cada escrita, mesmo depois de um `seek`, como o `O_APPEND` do POSIX. Se a escrita passa do último bloco, o arquivo é estendido pelo alocador; uma eventual realocação é contada por `_aplicar`. Depois da escrita, a posição avança, o tamanho cresce se for o caso e o FCB fica sujo. `seek` só muda a posição.
+- **Fechamento:** `close` grava o diretório pai só se o FCB está sujo (o pai guarda o tamanho e a data). Também solta a trava, se ela pertence ao processo, e decrementa o contador; quando o contador chega a 0, remove a entrada global.
+- **Remoção com o arquivo aberto:** `unlink` remove o nome, decrementa os links e grava o pai. Se o arquivo ficou sem links e ninguém o tem aberto, os blocos são liberados na hora; se ainda está aberto, a liberação fica para o último `close`, como no Unix.
 
-**Onde:** [ ]
+**Dificuldades:**
 
-**Decisões:** [ ]
+- **Fazer o custo bater com as regras em todos os casos.** O caso mais delicado foi ler também o pai em `_pai_e_nome`. Outro foi o `close`: ele só pode gravar quando o arquivo foi modificado, e no X5 os 960 `close` de páginas só lidas custaram 0 acessos.
+- **Liberar um arquivo apagado enquanto está aberto.** A liberação ficou dividida em dois pontos: o `unlink`, quando ninguém tem o arquivo aberto, e o `close`, quando o último processo fecha. Os dois consultam a tabela global para saber se o arquivo ainda está aberto. O teste `test_unlink_com_arquivo_aberto` cobre esse caso.
+- **Não deixar o sistema inconsistente quando uma operação falha no meio.** Exemplo: o FCB criado antes de o alocador recusar o espaço.
 
-**Dificuldades:** [ ]
+### M1 — Cache de blocos
+
+**Onde:** `simes/es/cache.py`, com a classe base `Cache` (`ler`, `inserir`, `escrever`, `sincronizar`, `sujos` e os auxiliares `_tocar` e `_abrir_espaco`), as subclasses `CacheLRU` e `CacheFIFO` e a fábrica `criar_cache`.
+
+**Decisões:**
+
+- **Uma estrutura para as duas políticas:** um `OrderedDict` que associa cada bloco a um indicador de sujo, e em que o primeiro item é sempre a próxima vítima. LRU e FIFO diferem num único atributo, `atualiza_recencia`. Na LRU, todo acesso (leitura com acerto ou escrita) leva o bloco para o fim com `move_to_end`; na FIFO, a ordem é só a de entrada. Como as duas compartilham o mesmo código de expulsão e de escrita, a comparação do X6 mede só a política de substituição. Todas as operações são O(1), exceto `sincronizar`, que percorre a cache.
+- **Expulsão:** `_abrir_espaco` retira vítimas do início até sobrar lugar e devolve as que estavam sujas, que o simulador grava no disco.
+- **Write-through:** o bloco escrito entra (ou continua) limpo na cache e é devolvido para ser gravado na hora.
+- **Write-back:** o bloco escrito é marcado como sujo, e a escrita devolve só os sujos expulsos. Um contador `n_sujos` responde a `sujos()` sem percorrer a cache; o simulador usa esse valor para medir a perda na queda de energia. `sincronizar` devolve todos os sujos, marca-os como limpos e zera o contador.
+- **Casos de borda:**
+  - se `inserir` recebe um bloco que já está na cache (duas faltas no mesmo bloco antes de a primeira terminar), só atualiza a recência e não expulsa ninguém;
+  - escrever de novo num bloco já sujo não o conta duas vezes;
+  - capacidade menor que 1 ou política de escrita desconhecida dá `ValueError`.
+
+**Dificuldades:**
+
+- **Manter o contador de sujos certo em todos os caminhos.** São eles: escrita repetida, expulsão de um bloco sujo e sincronização. Um erro ali mudaria a perda medida na queda sem que nenhum outro número denunciasse o problema; o teste `test_politicas_de_escrita` confere o contador nos casos básicos.
+- **Entender por que o write-back ficou mais lento com caches grandes.** No X6, isso parecia um erro de implementação. Foi preciso medir o tamanho de cada sincronização (`analise_extra.py`) para confirmar que é efeito do modelo: a rajada de gravações entra na mesma fila FCFS que as leituras.
 
 ## 3. Experimentos
 
@@ -294,23 +322,94 @@ Medições extras (LRU): o acerto máximo possível nesta carga é 67,16% (642 d
 
 ## 4. Relação com sistemas reais
 
-[Para cada tema do escopo, relacionem o que o simulador mostrou com o que Windows, Linux e
-macOS fazem de fato. Exemplos: escalonadores de E/S do Linux (mq-deadline, BFQ, none); cache
-de páginas e gravação periódica; cache de diretórios (dentry cache); FAT/exFAT nos pendrives;
-estruturas do ext4, do NTFS e do APFS; travas mandatórias do Windows × consultivas do Linux.]
+**Escalonamento do disco (X1).**
+
+- **No Linux:** a camada de blocos multifila (blk-mq) oferece os escalonadores `none`, `mq-deadline`, `bfq` e `kyber`, escolhidos para cada dispositivo em `/sys/block/<disco>/queue/scheduler`. Nenhum é SSTF ou SCAN puro.
+- **mq-deadline:** mantém as requisições ordenadas por setor e as atende em lotes no sentido crescente, de forma parecida com o C-LOOK. Além disso, dá a cada requisição um prazo (por padrão, 500 ms para leitura e 5 s para escrita) e atende primeiro a que venceu. É a resposta direta à inanição que o SSTF mostrou na carga concentrada, onde teve a pior espera máxima (130,5 ms).
+- **BFQ:** divide o tempo do disco entre processos e, quando um processo lê em sequência, espera um instante pelo próximo pedido dele em vez de saltar para outro. É o que resolve a carga sequencial do X1, em que o FCFS alterna entre dois processos a cada pedido e destrói a sequência de ambos.
+- **SSDs NVMe:** o padrão costuma ser `none`, porque não há braço para mover e o próprio dispositivo atende várias filas em paralelo.
+- **Reordenação no próprio disco:** os discos SATA reordenam internamente até 32 comandos (NCQ), conhecendo a posição angular do prato, que o sistema operacional não conhece.
+- **Windows e macOS:** não deixam escolher o escalonador. O Windows trabalha com prioridades de E/S e deixa a reordenação fina para o driver e o disco.
+
+**Polling, interrupção e DMA (X2).**
+
+- **Discos SATA:** discos rígidos e SSDs SATA usam interrupção com DMA. A controladora copia todos os blocos e gera uma interrupção por pedido, e não uma por bloco, como no modo do núcleo (seção 13.2.3; o DMA é o módulo M3, fora do escopo).
+- **Quando a interrupção pesa:** com dispositivos de poucos microssegundos de latência, o custo da interrupção e da troca de contexto fica comparável ao da própria E/S. É o mesmo cruzamento que o X2 mostrou: 0,064 ms de serviço contra 0,136 ms de interrupções.
+- **Polling no Linux:** por isso o Linux permite polling no NVMe. O io_uring com `IORING_SETUP_IOPOLL` consulta a fila de conclusões em vez de esperar a interrupção.
+- **Rede:** o NAPI do Linux alterna entre os dois modos. Com pouco tráfego usa interrupções; sob carga, desliga as interrupções da placa e passa a consultá-la.
+- **Agrupamento:** as controladoras modernas também juntam várias conclusões numa só interrupção (*interrupt coalescing*), o que reduz o custo por pedido.
+
+**Acesso sequencial e direto (X3).**
+
+- **Leitura antecipada:** o Linux detecta leitura sequencial e faz *readahead*, trazendo para o page cache os blocos seguintes antes de serem pedidos. O programa pode ajudar com `posix_fadvise` (`POSIX_FADV_SEQUENTIAL` ou `POSIX_FADV_RANDOM`).
+- **Bancos de dados:** no acesso direto, o readahead não ajuda, e os bancos costumam manter o próprio cache de páginas. O InnoDB do MySQL, por exemplo, pode abrir os arquivos com `O_DIRECT` e cuidar sozinho do seu buffer pool.
+- **Contiguidade:** o ext4 (com extents e alocação atrasada), o NTFS e o APFS tentam manter os arquivos contíguos, que é o melhor caso, simulado no X3.
+
+**Diretórios e resolução de caminhos (X4).**
+
+- **dentry cache:** o Linux resolve caminhos componente a componente, como o simulador, mas antes consulta o dentry cache, uma tabela em memória dos nomes já resolvidos (inclusive dos que não existem, as entradas negativas). Num sistema em uso, quase todo `open` é resolvido sem ler diretórios do disco, e o custo de d + 1 leituras do X4 só aparece no primeiro acesso.
+- **Diretórios grandes:** não são listas lineares. O ext4 usa índices em árvore (htree), e o NTFS e o APFS usam árvores B.
+- **Pendrives:** o FAT e o exFAT, usados em pendrives e cartões de memória, guardam os diretórios como listas e não têm journaling.
+
+**Tabelas de arquivos abertos e remoção (X5).**
+
+- **No Linux:** as duas tabelas do X5 existem com uma camada a mais. O descritor do processo aponta para uma `struct file`, que guarda posição e modo e pode ser compartilhada depois de `fork` ou `dup`; a `struct file` aponta para o inode, único por arquivo e com contador de referências.
+- **Limites:** há limites nos dois níveis. `RLIMIT_NOFILE` (`ulimit -n`) limita a tabela de cada processo, e `/proc/sys/fs/file-max` limita o total do sistema.
+- **unlink com o arquivo aberto:** o simulador segue o comportamento do Unix. O nome some na hora e os blocos só são liberados no último `close`, um recurso comum para arquivos temporários.
+- **No Windows:** por padrão, um arquivo aberto não pode ser apagado, a menos que quem o abriu tenha permitido com `FILE_SHARE_DELETE`.
+
+**Cache de blocos e gravação periódica (X6).**
+
+- **Cache unificado:** Linux, Windows e macOS usam write-back num cache unificado de páginas.
+- **Substituição:** no Linux, a substituição não é uma LRU exata, que exigiria atualizar uma lista a cada acesso à memória. O kernel aproxima a LRU com listas de páginas ativas e inativas e, nas versões recentes, com a Multi-Gen LRU, que agrupa as páginas em gerações. A ideia é a mesma que fez a LRU vencer a FIFO no X6: não expulsar o que está sendo reutilizado.
+- **Gravação espalhada no tempo:** é o oposto do que o simulador faz.
+  - As threads de writeback acordam a cada 5 s (`dirty_writeback_centisecs`).
+  - Elas gravam só o que está sujo há mais de 30 s (`dirty_expire_centisecs`).
+  - Gravam mais cedo, ou freiam quem escreve, quando os sujos passam de `dirty_background_ratio` ou de `dirty_ratio`.
+  - O Windows faz o mesmo com o *lazy writer* do gerenciador de cache.
+  - Os escalonadores mq-deadline e BFQ ainda dão prioridade às leituras, que são síncronas, para que uma rajada de gravações não as atrase, exatamente o efeito que piorou o write-back no X6.
+- **Pendrives:** o Windows usa por padrão a política "Remoção rápida", que desliga o cache de escrita do dispositivo e se aproxima do write-through. Troca desempenho por não perder dados quando o pendrive é retirado.
+- **Queda de energia:** contra a perda, os sistemas oferecem `fsync` (o programa força a gravação) e journaling (ext4, NTFS) ou cópia na escrita (APFS). Esses mecanismos mantêm o sistema de arquivos consistente depois da queda, mas não recuperam dados que ainda estavam só na memória, que são os blocos perdidos no X6.
 
 ## 5. Limitações do simulador
 
-[O que o modelo simplifica e como isso pode ter afetado as conclusões.]
+- **Rotação fixa:** todo acesso que não continua o anterior paga 4,17 ms, meia volta, porque o modelo não sabe a posição angular do prato. Num disco real, essa latência varia de 0 a 8,3 ms, e um escalonador que a conhecesse (como o NCQ do próprio disco) teria ganhos que o simulador não mostra. A média fica correta, mas a variação some, o que deixa as respostas p95 e as esperas máximas menos dispersas que na realidade.
+- **Busca linear:** 1 ms + 0,003 ms por cilindro. Nos discos reais, buscas curtas custam proporcionalmente mais (o braço acelera e desacelera), o que reduziria a vantagem do SSTF na carga concentrada.
+- **Disco sem inteligência própria:** não há cache interna, leitura antecipada nem NCQ. Num disco real, o caso do FCFS na carga sequencial (resposta de 10 s) seria bem mais brando, porque o próprio disco reordenaria os pedidos e anteciparia as leituras sequenciais.
+- **Uma fila FCFS para tudo:** no X6, as gravações da sincronização entram na mesma fila que as leituras e com a mesma prioridade. Sistemas reais separam as leituras síncronas das gravações assíncronas, então a piora do write-back com caches grandes está exagerada. A conclusão de que gravar tudo de uma vez prejudica as leituras continua válida.
+- **CPU separada do dispositivo:** no X2, o custo de CPU não atrasa o dispositivo nem disputa a CPU com outros processos, por isso o tempo de resposta é idêntico nos dois modos. Não há custo de troca de contexto, de cache da CPU nem de agrupamento de interrupções.
+- **Sistema de arquivos simplificado:**
+  - Não há cache de diretórios nem de inodes, e todo `open` relê o caminho.
+  - Os diretórios do X4 ficaram contíguos porque foram criados em sequência num disco vazio, que é o melhor caso possível.
+  - Não há journaling, os metadados ficam no bloco do diretório pai e só são gravados no `close`, e não há fragmentação acumulada ao longo do tempo.
+  - Por isso os tempos do X3 e do X4 são os de um sistema recém-formatado.
+- **Cargas sintéticas e determinísticas:** cada configuração roda uma vez sobre uma carga fixa, então não há variância nem intervalos de confiança. Pequenas diferenças, como 3,07 contra 3,01 ms por operação no X3, não devem ser tomadas como significativas.
+- **Queda num único instante:** a queda do X6 acontece num único momento (11.733 ms), 1.733 ms depois de uma sincronização. Se acontecesse logo antes da sincronização seguinte, a perda do write-back seria maior; o valor medido é um ponto, não o pior caso.
+- **Cache sem leitura antecipada:** a cache conta blocos de 4 KiB, sem leitura antecipada, sem limite de blocos sujos e sem separar metadados de dados.
 
 ## 6. Conclusões
 
-[3 a 6 conclusões objetivas.]
+1. **Nenhum escalonador vence em todos os critérios, e o ganho depende do tamanho da fila.** Com fila curta (carga aleatória), SSTF e SCAN pouco mudam; com fila longa (rajadas) ou saturada (sequencial), reduzem a resposta pela metade ou muito mais. O SSTF minimiza a média, mas arrisca inanição; o SCAN limita a espera, mas paga a ida às bordas, o que justifica o LOOK e o mq-deadline.
+2. **A escolha entre polling e interrupção depende só de uma comparação.** Ela compara o tempo de serviço do dispositivo com o custo de tratar as interrupções. No disco rígido (cerca de 10 ms contra 0,136 ms), a interrupção gasta de 77 a 119 vezes menos CPU. No dispositivo rápido (0,064 ms contra 0,136 ms), o polling gasta metade.
+3. **No disco, o que custa é a posição do bloco, não o número de acessos.** O compilador e o banco de dados fazem 1 acesso por leitura, mas a leitura direta custa 3,7 vezes mais. No X4, dez níveis de diretório quase não pesaram (0,04 ms por nível) porque os diretórios eram contíguos.
+4. **Separar a tabela global da tabela de cada processo é o que permite compartilhar arquivos.** No X5, 24 aberturas simultâneas ocuparam só 12 entradas globais, e cada processo manteve sua posição. O contador de aberturas é também o que permite adiar a liberação de um arquivo removido enquanto está aberto.
+5. **Na cache, o tamanho importa mais que a política.** A LRU acerta de 3,6 a 8,3 pontos a mais que a FIFO enquanto a cache é menor que o conjunto de blocos usados. A partir de 1.024 blocos, as duas chegam ao teto de 67%, dado pelas faltas compulsórias.
+6. **O write-back troca durabilidade por menos escritas e só melhora a resposta se a gravação for espalhada no tempo.** Ele cortou até 48% das escritas físicas, mas perdeu até 55 blocos na queda. Com caches grandes, a gravação concentrada a cada 5 s anulou o ganho de resposta, que é o motivo de os sistemas reais gravarem aos poucos e darem prioridade às leituras.
 
 ## 7. Referências
 
 - SILBERSCHATZ, A.; GALVIN, P. B.; GAGNE, G. *Operating System Concepts*. 9. ed. Wiley, 2013.
-- [Outras fontes consultadas, com link]
+- THE LINUX KERNEL DOCUMENTATION. *Multi-Queue Block IO Queueing Mechanism (blk-mq)*. Disponível em: <https://docs.kernel.org/block/blk-mq.html>. Acesso em: 26 nov. 2026. (camada de blocos e onde entram os escalonadores de E/S; X1)
+- THE LINUX KERNEL DOCUMENTATION. *Deadline IO scheduler tunables*. Disponível em: <https://docs.kernel.org/block/deadline-iosched.html>. Acesso em: 26 nov. 2026. (prazos por requisição contra a inanição vista no SSTF; X1)
+- THE LINUX KERNEL DOCUMENTATION. *BFQ (Budget Fair Queueing)*. Disponível em: <https://docs.kernel.org/block/bfq-iosched.html>. Acesso em: 26 nov. 2026. (divisão justa do disco entre processos; X1)
+- KERRISK, M. *io_uring_setup(2) — Linux manual page*. Disponível em: <https://man7.org/linux/man-pages/man2/io_uring_setup.2.html>. Acesso em: 26 nov. 2026. (modo IORING_SETUP_IOPOLL: polling para dispositivos rápidos; X2)
+- AXBOE, J. *Efficient IO with io_uring*. 2019. Disponível em: <https://kernel.dk/io_uring.pdf>. Acesso em: 26 nov. 2026. (motivação do polling em NVMe; X2)
+- THE LINUX KERNEL DOCUMENTATION. *Pathname lookup*. Disponível em: <https://docs.kernel.org/filesystems/path-lookup.html>. Acesso em: 26 nov. 2026. (resolução de caminhos componente a componente e dcache; X4)
+- THE LINUX KERNEL DOCUMENTATION. *Overview of the Linux Virtual File System*. Disponível em: <https://docs.kernel.org/filesystems/vfs.html>. Acesso em: 26 nov. 2026. (inode, dentry e struct file; X4 e X5)
+- THE LINUX KERNEL DOCUMENTATION. *File management in the Linux kernel*. Disponível em: <https://docs.kernel.org/filesystems/files.html>. Acesso em: 26 nov. 2026. (tabela de descritores por processo, fdtable; X5)
+- THE LINUX KERNEL DOCUMENTATION. *Concepts overview* (memory management). Disponível em: <https://docs.kernel.org/admin-guide/mm/concepts.html>. Acesso em: 26 nov. 2026. (page cache; X6)
+- THE LINUX KERNEL DOCUMENTATION. *Multi-Gen LRU*. Disponível em: <https://docs.kernel.org/mm/multigen_lru.html>. Acesso em: 26 nov. 2026. (como o Linux aproxima a LRU na prática; X6)
+- THE LINUX KERNEL DOCUMENTATION. *Documentation for /proc/sys/vm/*. Disponível em: <https://docs.kernel.org/admin-guide/sysctl/vm.html>. Acesso em: 26 nov. 2026. (dirty_writeback_centisecs e dirty_expire_centisecs: gravação periódica do write-back; X6)
 
 ## 8. Declaração de autoria e uso de IA
 

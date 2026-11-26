@@ -1,9 +1,16 @@
 {
   "integrantes": [
-    {"nome": "Nome Completo do Integrante 1"}
+    {
+      "nome": "Luca Wolffenbuttel Bohnenberger"
+    },
+    {
+      "nome": "Louise Zanol Northfleet"
+    }
   ],
-  "repositorio": "https://github.com/usuario/nome-do-repositorio",
-  "modulos": ["M1"],
+  "repositorio": "https://github.com/LucaWBohnenberger/T2-SiSop",
+  "modulos": [
+    "M1"
+  ],
   "integracao": false,
   "bonus_flash": false,
   "observacoes": ""
