@@ -413,10 +413,18 @@ Medições extras (LRU): o acerto máximo possível nesta carga é 67,16% (642 d
 
 ## 8. Declaração de autoria e uso de IA
 
-**Quem fez o quê:** [divisão do trabalho entre os integrantes]
+**Quem fez o quê:** 
+Luca Wolffenbuttel Bohnenberger:
+- Implementou o N2 (escalonadores SSTF/SCAN e custos de CPU), o M1 (cache LRU/FIFO e políticas de escrita), executou e organizou os experimentos X1–X6, os gráficos e as medições extras; também consolidou o resumo, o escopo, a descrição da implementação, a relação com sistemas reais, as limitações, as conclusões e as referências. 
+
+Louise Zanol Northfleet:
+- Implementou o N3 (operações do sistema de arquivos e tabelas de arquivos abertos) e preparou as hipóteses, os resultados e as análises dos experimentos X1–X6.
 
 **Uso de ferramentas de IA:**
 
 | Ferramenta | Finalidade | Onde foi usada (arquivos ou seções) |
 |---|---|---|
-| [ex.: nenhuma] | [ ] | [ ] |
+| Claude | Correção de bugs e de sintaxe | `simes/es/cpu.py`, `simes/es/escalonadores.py`, `simes/arquivos/sistema.py`, `simes/es/cache.py` |
+| Claude | Ajuda na escrita do relatório | `RELATORIO.md` (experimentos X1–X6) |
+| Codex | Conferência do escopo, do relatório e da entrega | `RELATORIO.md`, `grupo.json`, `resultados/experimentos.csv`, `ferramentas/validar_entrega.py` |
+| Claude | Pesquisa e aprofundamento dos topicos do trabalho | `RELATORIO.md` |
